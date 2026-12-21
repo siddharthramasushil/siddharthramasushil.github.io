@@ -20,7 +20,19 @@ jobs:
           SITE: https://siddharthramasushil.goatcounter.com
         run: |
           set -euo pipefail
-          api() { curl -sf -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$SITE/api/v0/$1"; }
+          # retry failed calls; if they all fail, log the HTTP status and body
+          api() {
+            local body code
+            body=$(mktemp)
+            if ! code=$(curl -sS --fail-with-body --max-time 30 --retry 5 --retry-delay 10 --retry-all-errors \
+              -o "$body" -w '%{http_code}' \
+              -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" "$SITE/api/v0/$1"); then
+              echo "GoatCounter request failed: HTTP $code" >&2
+              head -c 2000 "$body" >&2
+              return 1
+            fi
+            cat "$body"
+          }
           START=2026-01-01T00:00:00Z
           # visits per country; the total is their sum (GoatCounter counts a "visit" once per visitor session)
           locs=$(api "stats/locations?start=$START&limit=250" | jq '[.stats[] | select(.count > 0) | {id, name, count}]')
